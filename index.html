@@ -824,6 +824,9 @@ function setFilter(f){
   renderList();
 }
 function deleteTx(id){
+  const tx = state.transactions.find(t=>t.id === id);
+  if(!tx) return;
+  if(!confirm(`هل تريد حذف "${tx.name}" بمبلغ ${fmt(tx.amount)} ${currency()}؟`)) return;
   state.transactions = state.transactions.filter(t=>t.id !== id);
   saveData(); render();
 }
@@ -908,6 +911,9 @@ function toggleLoanPaid(id){
   if(loan){ loan.paid = !loan.paid; saveData(); renderLoans(); }
 }
 function deleteLoan(id){
+  const loan = state.loans.find(l=>l.id===id);
+  if(!loan) return;
+  if(!confirm(`هل تريد حذف سلفة "${loan.name}" بمبلغ ${fmt(loan.amount)} ${currency()}؟`)) return;
   state.loans = state.loans.filter(l=>l.id!==id);
   saveData(); renderLoans();
 }
