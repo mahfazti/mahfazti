@@ -193,6 +193,8 @@
   .type-opt.active[data-type="commitment"]{ background:var(--gold); color:#1C1404; border-color:var(--gold);}
   .type-opt.active[data-ltype="lent"]{ background:var(--teal); color:#082421; border-color:var(--teal);}
   .type-opt.active[data-ltype="borrowed"]{ background:var(--coral); color:#2A0D06; border-color:var(--coral);}
+  .type-opt.active[data-acc="bank"]{ background:var(--teal); color:#082421; border-color:var(--teal);}
+  .type-opt.active[data-acc="cash"]{ background:var(--gold); color:#1C1404; border-color:var(--gold);}
 
   .field{ margin-bottom:14px; }
   .field label{ display:block; font-size:12px; color:var(--text-dim); margin-bottom:6px; font-weight:500; }
@@ -321,6 +323,19 @@
         <div class="dot" style="background:var(--coral)"></div>
         <div class="lbl">المصاريف</div>
         <span class="val" id="statExpense">0</span>
+      </div>
+    </div>
+
+    <div class="stats" style="padding-top:0;">
+      <div class="stat-card">
+        <div class="dot" style="background:var(--teal)"></div>
+        <div class="lbl">🏦 رصيد البنك</div>
+        <span class="val" id="statBank">0</span>
+      </div>
+      <div class="stat-card">
+        <div class="dot" style="background:var(--gold-bright)"></div>
+        <div class="lbl">💵 رصيد الكاش</div>
+        <span class="val" id="statCash">0</span>
       </div>
     </div>
 
@@ -457,6 +472,13 @@
       <input type="date" id="txDate">
     </div>
     <div class="field">
+      <label>الحساب</label>
+      <div class="type-switch" id="accountSwitch">
+        <div class="type-opt active" data-acc="bank" onclick="selectAccount('bank')">🏦 بنك</div>
+        <div class="type-opt" data-acc="cash" onclick="selectAccount('cash')">💵 كاش</div>
+      </div>
+    </div>
+    <div class="field">
       <label>التصنيف</label>
       <div class="cat-grid" id="catGrid"></div>
     </div>
@@ -505,8 +527,19 @@
       <input type="number" id="salaryInput" placeholder="0.00" min="0" step="0.01">
     </div>
     <div class="field">
-      <label>الرصيد الافتتاحي (رصيدك الحالي قبل بدء التسجيل)</label>
-      <input type="number" id="openingBalanceInput" placeholder="0.00" step="0.01">
+      <label>الحساب الذي يستلم راتبك</label>
+      <div class="type-switch" id="salaryAccountSwitch">
+        <div class="type-opt active" data-acc="bank" onclick="selectSalaryAccount('bank')">🏦 بنك</div>
+        <div class="type-opt" data-acc="cash" onclick="selectSalaryAccount('cash')">💵 كاش</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>رصيد البنك الافتتاحي</label>
+      <input type="number" id="bankOpeningInput" placeholder="0.00" step="0.01">
+    </div>
+    <div class="field">
+      <label>رصيد الكاش الافتتاحي</label>
+      <input type="number" id="cashOpeningInput" placeholder="0.00" step="0.01">
     </div>
     <div class="field">
       <label>خصم السلف (اللي أقرضتها) من الرصيد — بدءاً من تاريخ:</label>
@@ -571,7 +604,8 @@
 <script>
 const STORAGE_KEY = 'finance-data-v1';
 const PIN_KEY = 'finance-pin-v1';
-let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0, balanceHidden:false, loanDeductionDate:'' }, transactions:[], loans:[] };
+let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0, balanceHidden:false, loanDeductionDate:'', cashOpening:0, bankOpening:0, salaryAccount:'bank' }, transactions:[], loans:[] };
+let currentAccount = 'bank';
 let currentType = 'expense';
 let currentFilter = 'all';
 let selectedCategory = null;
@@ -712,6 +746,12 @@ function loadData(){
       state.loans = parsed.loans || [];
     }
   }catch(e){ /* لا توجد بيانات محفوظة بعد */ }
+  // migration: move old single opening balance into the bank account the first time
+  if(state.settings.cashOpening === undefined) state.settings.cashOpening = 0;
+  if(state.settings.bankOpening === undefined){
+    state.settings.bankOpening = Number(state.settings.openingBalance || 0);
+  }
+  if(!state.settings.salaryAccount) state.settings.salaryAccount = 'bank';
   render();
 }
 
@@ -776,14 +816,28 @@ function handleFab(){
 /* ---------- HOME ---------- */
 function computeTotals(){
   let salary = Number(state.settings.salary||0);
-  let opening = Number(state.settings.openingBalance||0);
+  let cashOpening = Number(state.settings.cashOpening||0);
+  let bankOpening = Number(state.settings.bankOpening||0);
+  let opening = cashOpening + bankOpening;
   let income = salary;
   let commit = 0, expense = 0;
+  let cash = cashOpening, bank = bankOpening;
+  const salaryAcc = state.settings.salaryAccount === 'cash' ? 'cash' : 'bank';
+  if(salaryAcc === 'cash') cash += salary; else bank += salary;
+
   state.transactions.forEach(t=>{
     const amt = Number(t.amount||0);
-    if(t.type==='income') income += amt;
-    else if(t.type==='commitment') commit += amt;
-    else if(t.type==='expense') expense += amt;
+    const acc = t.account === 'cash' ? 'cash' : 'bank';
+    if(t.type==='income'){
+      income += amt;
+      if(acc==='cash') cash += amt; else bank += amt;
+    } else if(t.type==='commitment'){
+      commit += amt;
+      if(acc==='cash') cash -= amt; else bank -= amt;
+    } else if(t.type==='expense'){
+      expense += amt;
+      if(acc==='cash') cash -= amt; else bank -= amt;
+    }
   });
 
   let loansOut = 0;
@@ -798,17 +852,19 @@ function computeTotals(){
   }
 
   const balance = opening + income - commit - expense - loansOut;
-  return {opening, income, commit, expense, loansOut, balance};
+  return {opening, income, commit, expense, loansOut, balance, cash, bank};
 }
 
 function render(){
-  const {opening, income, commit, expense, loansOut, balance} = computeTotals();
+  const {opening, income, commit, expense, loansOut, balance, cash, bank} = computeTotals();
   const hidden = !!state.settings.balanceHidden;
   const mask = '••••••';
   document.getElementById('statIncome').textContent = hidden ? mask : (fmt(income) + ' ' + currency());
   document.getElementById('statCommit').textContent = hidden ? mask : (fmt(commit) + ' ' + currency());
   document.getElementById('statExpense').textContent = hidden ? mask : (fmt(expense) + ' ' + currency());
   document.getElementById('balanceText').textContent = hidden ? mask : (fmt(balance) + ' ' + currency());
+  document.getElementById('statBank').textContent = hidden ? mask : (fmt(bank) + ' ' + currency());
+  document.getElementById('statCash').textContent = hidden ? mask : (fmt(cash) + ' ' + currency());
 
   const eyeIcon = document.getElementById('eyeIcon');
   eyeIcon.innerHTML = hidden
@@ -914,11 +970,12 @@ function renderList(){
   list.innerHTML = items.map(t=>{
     const meta = typeMeta[t.type];
     const dateStr = new Date(t.date).toLocaleDateString('ar-EG', {day:'numeric', month:'short'});
+    const accLabel = t.account === 'cash' ? '💵 كاش' : '🏦 بنك';
     return `<div class="tx-card" onclick="openEditModal(${t.id})" style="cursor:pointer;">
       <div class="tx-icon" style="background:${meta.bg}">${t.icon||'🧾'}</div>
       <div class="tx-body">
         <div class="tx-name">${escapeHtml(t.name)}</div>
-        <div class="tx-meta">${escapeHtml(t.category||'')} · ${dateStr}</div>
+        <div class="tx-meta">${escapeHtml(t.category||'')} · ${dateStr} · ${accLabel}</div>
       </div>
       <div class="tx-amount ${meta.cls}">${meta.sign}${fmt(t.amount)} ${currency()}</div>
       <div class="tx-del" onclick="event.stopPropagation(); deleteTx(${t.id})">
@@ -960,6 +1017,7 @@ function openAddModal(){
   document.getElementById('txDate').value = new Date().toISOString().slice(0,10);
   document.getElementById('txError').style.display = 'none';
   selectType('expense');
+  selectAccount('bank');
 }
 function openEditModal(id){
   const tx = state.transactions.find(t=>t.id === id);
@@ -973,6 +1031,7 @@ function openEditModal(id){
   document.getElementById('txDate').value = new Date(tx.date).toISOString().slice(0,10);
   document.getElementById('txError').style.display = 'none';
   selectType(tx.type);
+  selectAccount(tx.account === 'cash' ? 'cash' : 'bank');
   selectedCategory = tx.category;
   document.querySelectorAll('#catGrid .cat-chip').forEach(c=>{
     c.classList.toggle('active', c.dataset.cat === tx.category);
@@ -983,6 +1042,10 @@ function selectType(type){
   currentType = type;
   document.querySelectorAll('#typeSwitch .type-opt').forEach(el=> el.classList.toggle('active', el.dataset.type === type));
   renderCategoryGrid();
+}
+function selectAccount(acc){
+  currentAccount = acc;
+  document.querySelectorAll('#accountSwitch .type-opt').forEach(el=> el.classList.toggle('active', el.dataset.acc === acc));
 }
 function renderCategoryGrid(){
   const grid = document.getElementById('catGrid');
@@ -1016,11 +1079,13 @@ function saveTransaction(){
       tx.category = selectedCategory;
       tx.icon = catObj.e;
       tx.date = chosenDate.toISOString();
+      tx.account = currentAccount;
     }
   } else {
     state.transactions.push({
       id: Date.now(), type: currentType, name, amount,
-      category: selectedCategory, icon: catObj.e, date: chosenDate.toISOString()
+      category: selectedCategory, icon: catObj.e, date: chosenDate.toISOString(),
+      account: currentAccount
     });
   }
   saveData(); render(); closeAddModal();
@@ -1421,19 +1486,27 @@ function renderReport(){
 /* ---------- SETTINGS ---------- */
 function openSettings(){
   document.getElementById('salaryInput').value = state.settings.salary || '';
-  document.getElementById('openingBalanceInput').value = state.settings.openingBalance || '';
+  document.getElementById('bankOpeningInput').value = state.settings.bankOpening || '';
+  document.getElementById('cashOpeningInput').value = state.settings.cashOpening || '';
   document.getElementById('loanDeductionDateInput').value = state.settings.loanDeductionDate || '';
   document.getElementById('currencyInput').value = state.settings.currency || 'ر.س';
+  selectSalaryAccount(state.settings.salaryAccount === 'cash' ? 'cash' : 'bank');
   document.getElementById('settingsOverlay').classList.add('show');
 }
 function closeSettings(){ document.getElementById('settingsOverlay').classList.remove('show'); }
+function selectSalaryAccount(acc){
+  state.settings.salaryAccount = acc;
+  document.querySelectorAll('#salaryAccountSwitch .type-opt').forEach(el=> el.classList.toggle('active', el.dataset.acc === acc));
+}
 function saveSettings(){
   const salary = parseFloat(document.getElementById('salaryInput').value) || 0;
-  const openingBalance = parseFloat(document.getElementById('openingBalanceInput').value) || 0;
+  const bankOpening = parseFloat(document.getElementById('bankOpeningInput').value) || 0;
+  const cashOpening = parseFloat(document.getElementById('cashOpeningInput').value) || 0;
   const loanDeductionDate = document.getElementById('loanDeductionDateInput').value || '';
   const cur = document.getElementById('currencyInput').value;
   state.settings.salary = salary;
-  state.settings.openingBalance = openingBalance;
+  state.settings.bankOpening = bankOpening;
+  state.settings.cashOpening = cashOpening;
   state.settings.loanDeductionDate = loanDeductionDate;
   state.settings.currency = cur;
   saveData(); render(); closeSettings();
@@ -1441,7 +1514,7 @@ function saveSettings(){
 function resetAllData(){
   if(!confirm('هل أنت متأكد من حذف جميع بياناتك؟ لا يمكن التراجع عن هذا الإجراء')) return;
   const doReset = ()=>{
-    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false, loanDeductionDate:'' }, transactions:[], loans:[] };
+    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false, loanDeductionDate:'', cashOpening:0, bankOpening:0, salaryAccount:'bank' }, transactions:[], loans:[] };
     saveData(); render(); renderLoans(); closeSettings();
     showToast('🗑️ تم حذف كل البيانات');
   };
