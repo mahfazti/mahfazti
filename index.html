@@ -535,6 +535,7 @@
     </div>
 
     <button class="btn-secondary" onclick="changePinFromSettings()">🔑 تغيير رمز الحماية</button>
+    <button class="btn-secondary" style="color:var(--text-dim); border-color:var(--border);" onclick="logoutApp()">🔒 تسجيل الخروج</button>
     <button class="btn-secondary" onclick="resetAllData()">حذف كل البيانات</button>
   </div>
 </div>
@@ -842,7 +843,11 @@ function render(){
 }
 function toggleBalanceVisibility(){
   if(state.settings.balanceHidden && localStorage.getItem(PIN_KEY)){
-    openBalancePinOverlay();
+    requestPinConfirmation('أدخل الرمز لإظهار الرصيد', ()=>{
+      state.settings.balanceHidden = false;
+      saveData();
+      render();
+    });
   } else {
     state.settings.balanceHidden = !state.settings.balanceHidden;
     saveData();
@@ -850,7 +855,10 @@ function toggleBalanceVisibility(){
   }
 }
 let balancePinBuffer = '';
-function openBalancePinOverlay(){
+let pendingPinAction = null;
+function requestPinConfirmation(title, action){
+  document.querySelector('#balancePinOverlay h3').textContent = title;
+  pendingPinAction = action;
   balancePinBuffer = '';
   updateBalanceDots();
   document.getElementById('balancePinOverlay').classList.add('show');
@@ -858,6 +866,7 @@ function openBalancePinOverlay(){
 function closeBalancePinOverlay(){
   document.getElementById('balancePinOverlay').classList.remove('show');
   balancePinBuffer = '';
+  pendingPinAction = null;
 }
 function updateBalanceDots(){
   document.querySelectorAll('#balanceDots .dot-ind').forEach((d,i)=> d.classList.toggle('filled', i < balancePinBuffer.length));
@@ -875,10 +884,9 @@ function balanceKeypadBackspace(){
 function checkBalancePin(){
   const saved = localStorage.getItem(PIN_KEY);
   if(simpleHash(balancePinBuffer) === saved){
-    state.settings.balanceHidden = false;
-    saveData();
-    render();
+    const action = pendingPinAction;
     closeBalancePinOverlay();
+    if(action) action();
   } else {
     showToast('رمز غير صحيح');
     balancePinBuffer = '';
@@ -1387,10 +1395,29 @@ function saveSettings(){
   saveData(); render(); closeSettings();
 }
 function resetAllData(){
-  if(confirm('هل أنت متأكد من حذف جميع بياناتك؟ لا يمكن التراجع عن هذا الإجراء')){
+  if(!confirm('هل أنت متأكد من حذف جميع بياناتك؟ لا يمكن التراجع عن هذا الإجراء')) return;
+  const doReset = ()=>{
     state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false, loanDeductionDate:'' }, transactions:[], loans:[] };
     saveData(); render(); renderLoans(); closeSettings();
+    showToast('🗑️ تم حذف كل البيانات');
+  };
+  if(localStorage.getItem(PIN_KEY)){
+    closeSettings();
+    requestPinConfirmation('أدخل الرمز لتأكيد حذف البيانات', doReset);
+  } else {
+    doReset();
   }
+}
+function logoutApp(){
+  closeSettings();
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('fabBtn').style.display = 'none';
+  pinBuffer = '';
+  pinStage = 'unlock';
+  document.getElementById('lockTitle').textContent = 'أدخل الرمز';
+  document.getElementById('lockSub').textContent = '';
+  updateDots();
+  document.getElementById('lockScreen').style.display = 'flex';
 }
 
 /* ---------- MISC ---------- */
