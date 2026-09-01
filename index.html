@@ -296,7 +296,12 @@
       </svg>
       <div class="dial-center">
         <div class="dial-label">المتبقي من راتبك</div>
-        <div class="dial-amount" id="balanceText">0</div>
+        <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
+          <div class="dial-amount" id="balanceText">0</div>
+          <div class="icon-btn" id="balanceToggle" onclick="toggleBalanceVisibility()" style="width:26px;height:26px;flex-shrink:0;">
+            <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="#F3EFE3" stroke-width="1.8" width="13" height="13"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+        </div>
         <div class="dial-sub" id="balanceSub">أضف راتبك للبدء</div>
       </div>
     </div>
@@ -531,12 +536,37 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="overlay" id="balancePinOverlay">
+  <div class="sheet" style="text-align:center;">
+    <div class="sheet-handle"></div>
+    <h3 style="margin-bottom:6px;">أدخل الرمز لإظهار الرصيد</h3>
+    <div class="dots" id="balanceDots" style="margin:22px 0;">
+      <span class="dot-ind"></span><span class="dot-ind"></span><span class="dot-ind"></span><span class="dot-ind"></span>
+    </div>
+    <div class="keypad" style="margin-bottom:16px;">
+      <button onclick="balanceKeypadPress('1')">1</button>
+      <button onclick="balanceKeypadPress('2')">2</button>
+      <button onclick="balanceKeypadPress('3')">3</button>
+      <button onclick="balanceKeypadPress('4')">4</button>
+      <button onclick="balanceKeypadPress('5')">5</button>
+      <button onclick="balanceKeypadPress('6')">6</button>
+      <button onclick="balanceKeypadPress('7')">7</button>
+      <button onclick="balanceKeypadPress('8')">8</button>
+      <button onclick="balanceKeypadPress('9')">9</button>
+      <div class="empty-key"></div>
+      <button onclick="balanceKeypadPress('0')">0</button>
+      <button onclick="balanceKeypadBackspace()">⌫</button>
+    </div>
+    <div class="lock-forgot" onclick="closeBalancePinOverlay()">إلغاء</div>
+  </div>
+</div>
 <div id="printArea"></div>
 
 <script>
 const STORAGE_KEY = 'finance-data-v1';
 const PIN_KEY = 'finance-pin-v1';
-let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0 }, transactions:[], loans:[] };
+let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0, balanceHidden:false }, transactions:[], loans:[] };
 let currentType = 'expense';
 let currentFilter = 'all';
 let selectedCategory = null;
@@ -548,7 +578,7 @@ let currentReportType = 'all';
 let currentReportCategory = 'all';
 
 const CATEGORIES = {
-  expense: [ {e:'🍔',n:'طعام'}, {e:'🚗',n:'مواصلات'}, {e:'🛍️',n:'تسوق'}, {e:'💊',n:'صحة'}, {e:'🎬',n:'ترفيه'}, {e:'⚡',n:'فواتير'}, {e:'🎁',n:'هدايا'}, {e:'🧾',n:'أخرى'} ],
+  expense: [ {e:'🍔',n:'طعام'}, {e:'🚗',n:'مواصلات'}, {e:'🛍️',n:'تسوق'}, {e:'💊',n:'صحة'}, {e:'🎬',n:'ترفيه'}, {e:'⚡',n:'فواتير'}, {e:'🎁',n:'هدايا'}, {e:'👦',n:'أولاد'}, {e:'🎒',n:'مدرسة'}, {e:'👶',n:'أطفال'}, {e:'🧾',n:'أخرى'} ],
   commitment: [ {e:'🏠',n:'إيجار'}, {e:'💳',n:'قسط'}, {e:'📱',n:'اشتراك'}, {e:'🎓',n:'تعليم'}, {e:'🧾',n:'أخرى'} ],
   income: [ {e:'💰',n:'راتب'}, {e:'💼',n:'راتب شغل جانبي'}, {e:'📋',n:'مراجعة'}, {e:'🎁',n:'هدايا'}, {e:'🎉',n:'بونص'}, {e:'💹',n:'عمولات'}, {e:'➕',n:'أخرى'} ]
 };
@@ -756,14 +786,23 @@ function computeTotals(){
 
 function render(){
   const {opening, income, commit, expense, balance} = computeTotals();
-  document.getElementById('statIncome').textContent = fmt(income) + ' ' + currency();
-  document.getElementById('statCommit').textContent = fmt(commit) + ' ' + currency();
-  document.getElementById('statExpense').textContent = fmt(expense) + ' ' + currency();
-  document.getElementById('balanceText').textContent = fmt(balance) + ' ' + currency();
+  const hidden = !!state.settings.balanceHidden;
+  const mask = '••••••';
+  document.getElementById('statIncome').textContent = hidden ? mask : (fmt(income) + ' ' + currency());
+  document.getElementById('statCommit').textContent = hidden ? mask : (fmt(commit) + ' ' + currency());
+  document.getElementById('statExpense').textContent = hidden ? mask : (fmt(expense) + ' ' + currency());
+  document.getElementById('balanceText').textContent = hidden ? mask : (fmt(balance) + ' ' + currency());
+
+  const eyeIcon = document.getElementById('eyeIcon');
+  eyeIcon.innerHTML = hidden
+    ? '<path d="M17.94 17.94A10.94 10.94 0 0112 20c-7 0-11-8-11-8a21.6 21.6 0 015.06-6.06M9.9 4.24A10.94 10.94 0 0112 4c7 0 11 8 11 8a21.6 21.6 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
+    : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
 
   const sub = document.getElementById('balanceSub');
   const totalBase = opening + income;
-  if(income === 0 && opening === 0){
+  if(hidden){
+    sub.textContent = 'الأرقام مخفية';
+  } else if(income === 0 && opening === 0){
     sub.textContent = 'أضف راتبك من الإعدادات ⚙️';
   } else if(balance < 0){
     sub.textContent = 'تجاوزت رصيدك المتاح';
@@ -782,6 +821,51 @@ function render(){
   dial.style.transition = 'stroke-dashoffset .5s ease';
 
   renderList();
+}
+function toggleBalanceVisibility(){
+  if(state.settings.balanceHidden && localStorage.getItem(PIN_KEY)){
+    openBalancePinOverlay();
+  } else {
+    state.settings.balanceHidden = !state.settings.balanceHidden;
+    saveData();
+    render();
+  }
+}
+let balancePinBuffer = '';
+function openBalancePinOverlay(){
+  balancePinBuffer = '';
+  updateBalanceDots();
+  document.getElementById('balancePinOverlay').classList.add('show');
+}
+function closeBalancePinOverlay(){
+  document.getElementById('balancePinOverlay').classList.remove('show');
+  balancePinBuffer = '';
+}
+function updateBalanceDots(){
+  document.querySelectorAll('#balanceDots .dot-ind').forEach((d,i)=> d.classList.toggle('filled', i < balancePinBuffer.length));
+}
+function balanceKeypadPress(n){
+  if(balancePinBuffer.length >= 4) return;
+  balancePinBuffer += n;
+  updateBalanceDots();
+  if(balancePinBuffer.length === 4){ setTimeout(checkBalancePin, 150); }
+}
+function balanceKeypadBackspace(){
+  balancePinBuffer = balancePinBuffer.slice(0,-1);
+  updateBalanceDots();
+}
+function checkBalancePin(){
+  const saved = localStorage.getItem(PIN_KEY);
+  if(simpleHash(balancePinBuffer) === saved){
+    state.settings.balanceHidden = false;
+    saveData();
+    render();
+    closeBalancePinOverlay();
+  } else {
+    showToast('رمز غير صحيح');
+    balancePinBuffer = '';
+    updateBalanceDots();
+  }
 }
 
 function renderList(){
@@ -804,14 +888,14 @@ function renderList(){
   list.innerHTML = items.map(t=>{
     const meta = typeMeta[t.type];
     const dateStr = new Date(t.date).toLocaleDateString('ar-EG', {day:'numeric', month:'short'});
-    return `<div class="tx-card">
+    return `<div class="tx-card" onclick="openEditModal(${t.id})" style="cursor:pointer;">
       <div class="tx-icon" style="background:${meta.bg}">${t.icon||'🧾'}</div>
       <div class="tx-body">
         <div class="tx-name">${escapeHtml(t.name)}</div>
         <div class="tx-meta">${escapeHtml(t.category||'')} · ${dateStr}</div>
       </div>
       <div class="tx-amount ${meta.cls}">${meta.sign}${fmt(t.amount)} ${currency()}</div>
-      <div class="tx-del" onclick="deleteTx(${t.id})">
+      <div class="tx-del" onclick="event.stopPropagation(); deleteTx(${t.id})">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"/></svg>
       </div>
     </div>`;
@@ -831,8 +915,12 @@ function deleteTx(id){
   saveData(); render();
 }
 
-/* ---------- ADD TRANSACTION ---------- */
+/* ---------- ADD / EDIT TRANSACTION ---------- */
+let editingTxId = null;
 function openAddModal(){
+  editingTxId = null;
+  document.querySelector('#addOverlay h3').textContent = 'إضافة عملية';
+  document.querySelector('#addOverlay .btn-primary').textContent = 'حفظ العملية';
   document.getElementById('addOverlay').classList.add('show');
   document.getElementById('txName').value = '';
   document.getElementById('txAmount').value = '';
@@ -840,7 +928,24 @@ function openAddModal(){
   document.getElementById('txError').style.display = 'none';
   selectType('expense');
 }
-function closeAddModal(){ document.getElementById('addOverlay').classList.remove('show'); }
+function openEditModal(id){
+  const tx = state.transactions.find(t=>t.id === id);
+  if(!tx) return;
+  editingTxId = id;
+  document.querySelector('#addOverlay h3').textContent = 'تعديل العملية';
+  document.querySelector('#addOverlay .btn-primary').textContent = 'حفظ التعديلات';
+  document.getElementById('addOverlay').classList.add('show');
+  document.getElementById('txName').value = tx.name;
+  document.getElementById('txAmount').value = tx.amount;
+  document.getElementById('txDate').value = new Date(tx.date).toISOString().slice(0,10);
+  document.getElementById('txError').style.display = 'none';
+  selectType(tx.type);
+  selectedCategory = tx.category;
+  document.querySelectorAll('#catGrid .cat-chip').forEach(c=>{
+    c.classList.toggle('active', c.dataset.cat === tx.category);
+  });
+}
+function closeAddModal(){ document.getElementById('addOverlay').classList.remove('show'); editingTxId = null; }
 function selectType(type){
   currentType = type;
   document.querySelectorAll('#typeSwitch .type-opt').forEach(el=> el.classList.toggle('active', el.dataset.type === type));
@@ -868,10 +973,23 @@ function saveTransaction(){
   const catObj = cats.find(c=>c.n === selectedCategory) || cats[0];
   const dateInput = document.getElementById('txDate').value;
   const chosenDate = dateInput ? new Date(dateInput + 'T12:00:00') : new Date();
-  state.transactions.push({
-    id: Date.now(), type: currentType, name, amount,
-    category: selectedCategory, icon: catObj.e, date: chosenDate.toISOString()
-  });
+
+  if(editingTxId){
+    const tx = state.transactions.find(t=>t.id === editingTxId);
+    if(tx){
+      tx.type = currentType;
+      tx.name = name;
+      tx.amount = amount;
+      tx.category = selectedCategory;
+      tx.icon = catObj.e;
+      tx.date = chosenDate.toISOString();
+    }
+  } else {
+    state.transactions.push({
+      id: Date.now(), type: currentType, name, amount,
+      category: selectedCategory, icon: catObj.e, date: chosenDate.toISOString()
+    });
+  }
   saveData(); render(); closeAddModal();
 }
 
@@ -1249,7 +1367,7 @@ function saveSettings(){
 }
 function resetAllData(){
   if(confirm('هل أنت متأكد من حذف جميع بياناتك؟ لا يمكن التراجع عن هذا الإجراء')){
-    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0 }, transactions:[], loans:[] };
+    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false }, transactions:[], loans:[] };
     saveData(); render(); renderLoans(); closeSettings();
   }
 }
@@ -1258,6 +1376,7 @@ function resetAllData(){
 document.getElementById('addOverlay').addEventListener('click', e=>{ if(e.target.id === 'addOverlay') closeAddModal(); });
 document.getElementById('loanOverlay').addEventListener('click', e=>{ if(e.target.id === 'loanOverlay') closeLoanModal(); });
 document.getElementById('settingsOverlay').addEventListener('click', e=>{ if(e.target.id === 'settingsOverlay') closeSettings(); });
+document.getElementById('balancePinOverlay').addEventListener('click', e=>{ if(e.target.id === 'balancePinOverlay') closeBalancePinOverlay(); });
 
 let toastTimer;
 function showToast(msg){
