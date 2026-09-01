@@ -509,6 +509,10 @@
       <input type="number" id="openingBalanceInput" placeholder="0.00" step="0.01">
     </div>
     <div class="field">
+      <label>خصم السلف (اللي أقرضتها) من الرصيد — بدءاً من تاريخ:</label>
+      <input type="date" id="loanDeductionDateInput">
+    </div>
+    <div class="field">
       <label>العملة</label>
       <select id="currencyInput">
         <option value="ر.س">ريال سعودي (ر.س)</option>
@@ -566,7 +570,7 @@
 <script>
 const STORAGE_KEY = 'finance-data-v1';
 const PIN_KEY = 'finance-pin-v1';
-let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0, balanceHidden:false }, transactions:[], loans:[] };
+let state = { settings:{ salary:0, currency:'ر.س', openingBalance:0, balanceHidden:false, loanDeductionDate:'' }, transactions:[], loans:[] };
 let currentType = 'expense';
 let currentFilter = 'all';
 let selectedCategory = null;
@@ -780,12 +784,24 @@ function computeTotals(){
     else if(t.type==='commitment') commit += amt;
     else if(t.type==='expense') expense += amt;
   });
-  const balance = opening + income - commit - expense;
-  return {opening, income, commit, expense, balance};
+
+  let loansOut = 0;
+  const cutoff = state.settings.loanDeductionDate;
+  if(cutoff){
+    const cutoffDate = new Date(cutoff + 'T00:00:00');
+    state.loans.forEach(l=>{
+      if(l.direction === 'lent' && !l.paid && new Date(l.date) >= cutoffDate){
+        loansOut += Number(l.amount||0);
+      }
+    });
+  }
+
+  const balance = opening + income - commit - expense - loansOut;
+  return {opening, income, commit, expense, loansOut, balance};
 }
 
 function render(){
-  const {opening, income, commit, expense, balance} = computeTotals();
+  const {opening, income, commit, expense, loansOut, balance} = computeTotals();
   const hidden = !!state.settings.balanceHidden;
   const mask = '••••••';
   document.getElementById('statIncome').textContent = hidden ? mask : (fmt(income) + ' ' + currency());
@@ -806,6 +822,8 @@ function render(){
     sub.textContent = 'أضف راتبك من الإعدادات ⚙️';
   } else if(balance < 0){
     sub.textContent = 'تجاوزت رصيدك المتاح';
+  } else if(loansOut > 0){
+    sub.textContent = 'شامل خصم سلف بذمتك ' + fmt(loansOut) + ' ' + currency();
   } else if(opening !== 0){
     sub.textContent = 'شامل رصيد افتتاحي ' + fmt(opening) + ' ' + currency();
   } else {
@@ -1022,18 +1040,18 @@ function saveLoan(){
     id: Date.now(), direction: currentLoanType, name, amount, note,
     date: chosenDate.toISOString(), paid: false
   });
-  saveData(); renderLoans(); closeLoanModal();
+  saveData(); renderLoans(); render(); closeLoanModal();
 }
 function toggleLoanPaid(id){
   const loan = state.loans.find(l=>l.id===id);
-  if(loan){ loan.paid = !loan.paid; saveData(); renderLoans(); }
+  if(loan){ loan.paid = !loan.paid; saveData(); renderLoans(); render(); }
 }
 function deleteLoan(id){
   const loan = state.loans.find(l=>l.id===id);
   if(!loan) return;
   if(!confirm(`هل تريد حذف سلفة "${loan.name}" بمبلغ ${fmt(loan.amount)} ${currency()}؟`)) return;
   state.loans = state.loans.filter(l=>l.id!==id);
-  saveData(); renderLoans();
+  saveData(); renderLoans(); render();
 }
 function setLoanFilter(f){
   currentLoanFilter = f;
@@ -1352,6 +1370,7 @@ function renderReport(){
 function openSettings(){
   document.getElementById('salaryInput').value = state.settings.salary || '';
   document.getElementById('openingBalanceInput').value = state.settings.openingBalance || '';
+  document.getElementById('loanDeductionDateInput').value = state.settings.loanDeductionDate || '';
   document.getElementById('currencyInput').value = state.settings.currency || 'ر.س';
   document.getElementById('settingsOverlay').classList.add('show');
 }
@@ -1359,15 +1378,17 @@ function closeSettings(){ document.getElementById('settingsOverlay').classList.r
 function saveSettings(){
   const salary = parseFloat(document.getElementById('salaryInput').value) || 0;
   const openingBalance = parseFloat(document.getElementById('openingBalanceInput').value) || 0;
+  const loanDeductionDate = document.getElementById('loanDeductionDateInput').value || '';
   const cur = document.getElementById('currencyInput').value;
   state.settings.salary = salary;
   state.settings.openingBalance = openingBalance;
+  state.settings.loanDeductionDate = loanDeductionDate;
   state.settings.currency = cur;
   saveData(); render(); closeSettings();
 }
 function resetAllData(){
   if(confirm('هل أنت متأكد من حذف جميع بياناتك؟ لا يمكن التراجع عن هذا الإجراء')){
-    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false }, transactions:[], loans:[] };
+    state = { settings:{ salary:0, currency: state.settings.currency, openingBalance:0, balanceHidden:false, loanDeductionDate:'' }, transactions:[], loans:[] };
     saveData(); render(); renderLoans(); closeSettings();
   }
 }
