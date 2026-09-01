@@ -937,8 +937,15 @@ function deleteTx(id){
   const tx = state.transactions.find(t=>t.id === id);
   if(!tx) return;
   if(!confirm(`هل تريد حذف "${tx.name}" بمبلغ ${fmt(tx.amount)} ${currency()}؟`)) return;
-  state.transactions = state.transactions.filter(t=>t.id !== id);
-  saveData(); render();
+  const doDelete = ()=>{
+    state.transactions = state.transactions.filter(t=>t.id !== id);
+    saveData(); render();
+  };
+  if(localStorage.getItem(PIN_KEY)){
+    requestPinConfirmation('أدخل الرمز لتأكيد الحذف', doDelete);
+  } else {
+    doDelete();
+  }
 }
 
 /* ---------- ADD / EDIT TRANSACTION ---------- */
@@ -1020,7 +1027,11 @@ function saveTransaction(){
 }
 
 /* ---------- LOANS ---------- */
+let editingLoanId = null;
 function openLoanModal(){
+  editingLoanId = null;
+  document.querySelector('#loanOverlay h3').textContent = 'إضافة سلفة';
+  document.querySelector('#loanOverlay .btn-primary').textContent = 'حفظ السلفة';
   document.getElementById('loanOverlay').classList.add('show');
   document.getElementById('loanName').value = '';
   document.getElementById('loanAmount').value = '';
@@ -1029,7 +1040,21 @@ function openLoanModal(){
   document.getElementById('loanError').style.display = 'none';
   selectLoanType('lent');
 }
-function closeLoanModal(){ document.getElementById('loanOverlay').classList.remove('show'); }
+function openEditLoanModal(id){
+  const loan = state.loans.find(l=>l.id === id);
+  if(!loan) return;
+  editingLoanId = id;
+  document.querySelector('#loanOverlay h3').textContent = 'تعديل السلفة';
+  document.querySelector('#loanOverlay .btn-primary').textContent = 'حفظ التعديلات';
+  document.getElementById('loanOverlay').classList.add('show');
+  document.getElementById('loanName').value = loan.name;
+  document.getElementById('loanAmount').value = loan.amount;
+  document.getElementById('loanNote').value = loan.note || '';
+  document.getElementById('loanDate').value = new Date(loan.date).toISOString().slice(0,10);
+  document.getElementById('loanError').style.display = 'none';
+  selectLoanType(loan.direction);
+}
+function closeLoanModal(){ document.getElementById('loanOverlay').classList.remove('show'); editingLoanId = null; }
 function selectLoanType(type){
   currentLoanType = type;
   document.querySelectorAll('#loanTypeSwitch .type-opt').forEach(el=> el.classList.toggle('active', el.dataset.ltype === type));
@@ -1044,10 +1069,22 @@ function saveLoan(){
   const note = document.getElementById('loanNote').value.trim();
   const dateInput = document.getElementById('loanDate').value;
   const chosenDate = dateInput ? new Date(dateInput + 'T12:00:00') : new Date();
-  state.loans.push({
-    id: Date.now(), direction: currentLoanType, name, amount, note,
-    date: chosenDate.toISOString(), paid: false
-  });
+
+  if(editingLoanId){
+    const loan = state.loans.find(l=>l.id === editingLoanId);
+    if(loan){
+      loan.direction = currentLoanType;
+      loan.name = name;
+      loan.amount = amount;
+      loan.note = note;
+      loan.date = chosenDate.toISOString();
+    }
+  } else {
+    state.loans.push({
+      id: Date.now(), direction: currentLoanType, name, amount, note,
+      date: chosenDate.toISOString(), paid: false
+    });
+  }
   saveData(); renderLoans(); render(); closeLoanModal();
 }
 function toggleLoanPaid(id){
@@ -1058,8 +1095,15 @@ function deleteLoan(id){
   const loan = state.loans.find(l=>l.id===id);
   if(!loan) return;
   if(!confirm(`هل تريد حذف سلفة "${loan.name}" بمبلغ ${fmt(loan.amount)} ${currency()}؟`)) return;
-  state.loans = state.loans.filter(l=>l.id!==id);
-  saveData(); renderLoans(); render();
+  const doDelete = ()=>{
+    state.loans = state.loans.filter(l=>l.id!==id);
+    saveData(); renderLoans(); render();
+  };
+  if(localStorage.getItem(PIN_KEY)){
+    requestPinConfirmation('أدخل الرمز لتأكيد الحذف', doDelete);
+  } else {
+    doDelete();
+  }
 }
 function setLoanFilter(f){
   currentLoanFilter = f;
@@ -1086,7 +1130,7 @@ function renderLoans(){
   list.innerHTML = items.map(l=>{
     const dateStr = new Date(l.date).toLocaleDateString('ar-EG', {day:'numeric', month:'short'});
     const isLent = l.direction === 'lent';
-    return `<div class="tx-card ${l.paid ? 'paid' : ''}">
+    return `<div class="tx-card ${l.paid ? 'paid' : ''}" onclick="openEditLoanModal(${l.id})" style="cursor:pointer;">
       <div class="tx-icon" style="background:${isLent ? 'rgba(79,209,197,0.15)' : 'rgba(226,114,91,0.15)'}">${isLent ? '🤲' : '💳'}</div>
       <div class="tx-body">
         <div class="tx-name">${escapeHtml(l.name)} ${l.paid ? '<span style="color:var(--teal);font-size:11px;">· مسدد</span>' : ''}</div>
@@ -1094,8 +1138,8 @@ function renderLoans(){
       </div>
       <div class="tx-amount ${isLent ? 'income' : 'expense'}">${fmt(l.amount)} ${currency()}</div>
       <div class="tx-actions">
-        <div class="tx-del" onclick="toggleLoanPaid(${l.id})" title="تبديل حالة السداد">${l.paid ? '↩️' : '✅'}</div>
-        <div class="tx-del" onclick="deleteLoan(${l.id})" title="حذف">🗑</div>
+        <div class="tx-del" onclick="event.stopPropagation(); toggleLoanPaid(${l.id})" title="تبديل حالة السداد">${l.paid ? '↩️' : '✅'}</div>
+        <div class="tx-del" onclick="event.stopPropagation(); deleteLoan(${l.id})" title="حذف">🗑</div>
       </div>
     </div>`;
   }).join('');
